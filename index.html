@@ -26,8 +26,8 @@ main{max-width:960px;margin:0 auto;padding:12px 16px 32px;display:grid;gap:12px}
 .rk{width:26px;height:26px;border-radius:50%;color:#fff;font-size:13px;font-weight:700;display:flex;align-items:center;justify-content:center;flex:none;border:2px solid #fff;box-shadow:0 0 0 1px rgba(0,0,0,.3)}
 .rows .grow{flex:1}
 .rows .min{font-size:20px;font-weight:600;line-height:1.2}
-#top3 .rows li:first-child .min{font-size:30px}
-.rows small{color:var(--mute);font-size:14px;display:block}
+#top3 .rows li:first-child .min{font-size:26px}
+.rows small{color:var(--mute);font-size:13px;display:block;line-height:1.35}
 .rows a.go{display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border-radius:10px;background:var(--accent);color:#fff;font-weight:600;text-decoration:none;white-space:nowrap}
 #map{height:56vh;min-height:340px;border-radius:14px;border:1px solid var(--line);z-index:0}
 #locnote{font-size:14px;color:var(--mute);margin:0}
@@ -174,7 +174,7 @@ function priceText(id){
   const p = plans[id]; if (!p) return "";
   const per = (p.per_min_pricing && p.per_min_pricing[0]) ? p.per_min_pricing[0].rate : null;
   const parts = [];
-  if (p.price) parts.push("$" + Number(p.price).toFixed(2) + " unlock");
+  if (p.price) parts.push("$" + Number(p.price).toFixed(2));
   if (per != null) parts.push("$" + Number(per).toFixed(2) + "/min");
   return parts.join(" + ");
 }
@@ -325,9 +325,9 @@ function row(v, i){
   return `<li><span class="rk" style="background:${COLORS[v.t]||"#444"}">${i+1}</span>
     <div class="grow"><div class="min">${minsOf(v.walkM)} min walk</div>
       <small>${esc(kindOf(v.t))} · ${esc(nameOf(v.t))}</small>
-      <small>${esc(fmtMi(v.walkM))} by grid · ${esc(fmtMi(v.rangeM))} battery${price ? " · " + esc(price) : ""}</small>
+      <small>${esc(fmtMi(v.rangeM))} battery${price ? " · " + esc(price) : ""}</small>
       ${crossesBarrier(you, [v.lat, v.lon]) ? `<small class="warn">May require crossing the river or I-25</small>` : ""}</div>
-    ${v.uri ? `<a class="go" href="${esc(v.uri)}" target="_blank" rel="noopener">${i === 0 ? "Open in Veo" : "Open"}</a>` : ""}</li>`;
+    ${v.uri ? `<a class="go" href="${esc(v.uri)}" target="_blank" rel="noopener">Open</a>` : ""}</li>`;
 }
 function render(top){
   $("locnote").textContent = youIsGps === true ? "Using your current location. Tap the map to pick a different starting point."
