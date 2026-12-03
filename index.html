@@ -1,0 +1,313 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Veo Near Me</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet.markercluster/1.5.3/MarkerCluster.min.css">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet.markercluster/1.5.3/MarkerCluster.Default.min.css">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f6f7f5,#14171a);--card:light-dark(#fff,#1d2226);--ink:light-dark(#15191c,#eef1f2);--mute:light-dark(#5d666c,#9aa5ab);--line:light-dark(#e2e5e3,#2c3338);--accent:#0f8a6c;--warn:#b26a00}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
+header{display:flex;align-items:center;gap:12px;padding:12px 16px;border-bottom:1px solid var(--line);background:var(--card)}
+header h1{font-size:18px;margin:0;flex:1}
+#asof{font-size:13px;color:var(--mute)}
+button,select{font:inherit;min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:0 14px;cursor:pointer}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+main{max-width:960px;margin:0 auto;padding:12px 16px 32px;display:grid;gap:12px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px}
+#nearest .type{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--mute)}
+#nearest .big{font-size:40px;font-weight:600;line-height:1.05;margin:6px 0}
+#nearest .meta{display:flex;flex-wrap:wrap;gap:6px 16px;color:var(--mute);font-size:15px;margin-bottom:12px}
+#nearest a.go{display:flex;align-items:center;justify-content:center;min-height:52px;border-radius:12px;background:var(--accent);color:#fff;font-weight:600;text-decoration:none;font-size:17px}
+.warn{background:light-dark(#fff4e0,#33270f);color:light-dark(#7a4a00,#f4c77a);border-radius:10px;padding:8px 12px;font-size:14px;margin-bottom:12px}
+.dot{width:12px;height:12px;border-radius:50%;display:inline-block;flex:none;border:2px solid #fff;box-shadow:0 0 0 1px rgba(0,0,0,.25)}
+#filters{display:flex;flex-wrap:nowrap;overflow-x:auto;gap:8px;align-items:center;padding-bottom:2px}
+.chip{display:inline-flex;align-items:center;gap:8px;font-size:14px;flex:none;white-space:nowrap}
+#minr{flex:none}
+.chip[aria-pressed=false]{opacity:.45}
+#map{height:56vh;min-height:340px;border-radius:14px;border:1px solid var(--line);z-index:0}
+#locnote{font-size:14px;color:var(--mute);margin:0}
+#list{list-style:none;margin:0;padding:0}
+#list li{display:flex;align-items:center;gap:12px;padding:12px 0;border-top:1px solid var(--line)}
+#list li:first-child{border-top:0}
+#list .grow{flex:1}
+#list small{color:var(--mute)}
+#list a{color:var(--accent);font-weight:600;text-decoration:none;white-space:nowrap}
+h2{font-size:16px;margin:0 0 4px}
+#loader{position:fixed;inset:0;background:var(--bg);display:flex;align-items:center;justify-content:center;z-index:1000;padding:24px}
+#loader .box{width:min(420px,100%)}
+#loader .pct{font-size:44px;font-weight:600}
+.bar{height:10px;border-radius:5px;background:var(--line);overflow:hidden;margin:10px 0}
+.bar i{display:block;height:100%;width:0;background:var(--accent);transition:width .25s}
+#stage{color:var(--mute);font-size:15px}
+#err{color:#c0392b;margin-top:12px}
+.you{width:18px;height:18px;border-radius:50%;background:#2563eb;border:3px solid #fff;box-shadow:0 0 0 2px #2563eb55}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<div id="loader" role="status" aria-live="polite">
+  <div class="box">
+    <div class="pct" id="pct">0%</div>
+    <div class="bar"><i id="barfill"></i></div>
+    <div id="stage">Starting…</div>
+    <div id="err"></div>
+  </div>
+</div>
+
+<header>
+  <h1>Veo near me</h1>
+  <span id="asof"></span>
+  <button id="refresh" aria-label="Refresh data">Refresh</button>
+</header>
+
+<main>
+  <section class="card" id="nearest" aria-live="polite"></section>
+  <section class="card">
+    <div id="filters"></div>
+  </section>
+  <p id="locnote"></p>
+  <div id="map"></div>
+  <section class="card">
+    <h2>Next closest</h2>
+    <ul id="list"></ul>
+  </section>
+  <p style="font-size:13px;color:var(--mute);margin:0">Data: Veo public GBFS feed. Walk times are street-grid estimates, not turn-by-turn routes.</p>
+</main>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet.markercluster/1.5.3/leaflet.markercluster.min.js"></script>
+<script>
+{
+// ---------- Config ----------
+const FEED = "https://cluster-prod.veoride.com/api/shares/name/den/gbfs/";
+const BOX = {s:39.715, n:39.775, w:-105.025, e:-104.960};           // Federal–Downing, 6th–38th
+const DEFAULT_SPOT = [39.7587, -104.9891];                            // 2401 Blake St (fallback when location is off)
+const WALK_M_PER_MIN = 80;                                            // ~3 mph
+const BUFFER_MIN = 1.5;                                               // crossings, lights, buildings
+const EST_FEED_BYTES = 2.9e6;                                         // feed has no Content-Length
+const M_PER_MI = 1609.34;
+// Optional real names once each type is field-checked, e.g. {"4":"Astro scooter"}
+const NAMES = {};
+const COLORS = {"0":"#6b7280","1":"#7c3aed","2":"#0ea5e9","3":"#0f8a6c","4":"#db2777","5":"#ea580c"};
+
+// Downtown's 45° street grid (approximate outline: Auraria, CBD, LoDo, Ballpark, Five Points, RiNo)
+const DIAG_ZONE = [[39.7395,-105.0130],[39.7400,-104.9875],[39.7475,-104.9873],[39.7580,-104.9740],
+                   [39.7720,-104.9730],[39.7745,-104.9800],[39.7620,-105.0060],[39.7480,-105.0170]];
+// South Platte / I-25 corridor (approximate) – few crossings
+const BARRIER = [[39.715,-105.009],[39.732,-105.017],[39.745,-105.016],[39.755,-105.009],[39.764,-105.000],[39.775,-104.987]];
+
+// ---------- Helpers ----------
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const LAT0 = 39.745, LON0 = -104.99, KX = 111320*Math.cos(LAT0*Math.PI/180), KY = 110540;
+const xy = (lat, lon) => [(lon-LON0)*KX, (lat-LAT0)*KY];
+function inPoly([lat, lon], poly){
+  let inside = false;
+  for (let i=0, j=poly.length-1; i<poly.length; j=i++){
+    const [yi,xi] = poly[i], [yj,xj] = poly[j];
+    if ((yi>lat) !== (yj>lat) && lon < (xj-xi)*(lat-yi)/(yj-yi)+xi) inside = !inside;
+  }
+  return inside;
+}
+const isDiag = p => inPoly(p, DIAG_ZONE);
+function gridMeters(a, b, diag){
+  const [ax,ay] = xy(...a), [bx,by] = xy(...b);
+  const dx = bx-ax, dy = by-ay;
+  return diag ? (Math.abs(dx+dy)+Math.abs(dx-dy))/Math.SQRT2 : Math.abs(dx)+Math.abs(dy);
+}
+// Walking distance along the street grid; splits the trip where the two grids meet
+function walkMeters(a, b){
+  const da = isDiag(a), db = isDiag(b);
+  if (da === db) return gridMeters(a, b, da);
+  let cross = b;
+  for (let t=0.05; t<=1; t+=0.05){
+    const p = [a[0]+(b[0]-a[0])*t, a[1]+(b[1]-a[1])*t];
+    if (isDiag(p) !== da){ cross = p; break; }
+  }
+  return gridMeters(a, cross, da) + gridMeters(cross, b, db);
+}
+function segX(p1, p2, p3, p4){
+  const d = (a,b,c) => (c[1]-a[1])*(b[0]-a[0]) - (b[1]-a[1])*(c[0]-a[0]);
+  return (d(p1,p2,p3)>0) !== (d(p1,p2,p4)>0) && (d(p3,p4,p1)>0) !== (d(p3,p4,p2)>0);
+}
+const crossesBarrier = (a, b) => BARRIER.some((p, i) => i>0 && segX(a, b, BARRIER[i-1], p));
+const inBox = v => v.lat>=BOX.s && v.lat<=BOX.n && v.lon>=BOX.w && v.lon<=BOX.e;
+const fmtMi = m => (m/M_PER_MI).toFixed(m < M_PER_MI ? 2 : 1) + " mi";
+const isAndroid = /android/i.test(navigator.userAgent);
+
+// ---------- Loader ----------
+function progress(pct, text){
+  pct = Math.max(0, Math.min(100, Math.round(pct)));
+  $("pct").textContent = pct + "%";
+  $("barfill").style.width = pct + "%";
+  if (text) $("stage").textContent = text;
+}
+const getJSON = name => fetch(FEED + name, {cache:"no-store"}).then(r => { if (!r.ok) throw new Error(name+" "+r.status); return r.json(); });
+async function streamJSON(name, onBytes){
+  const r = await fetch(FEED + name, {cache:"no-store"});
+  if (!r.ok || !r.body) throw new Error(name + " " + r.status);
+  const reader = r.body.getReader(), dec = new TextDecoder(); let text = "", got = 0;
+  for (;;){
+    const {done, value} = await reader.read();
+    if (done) break;
+    got += value.length; text += dec.decode(value, {stream:true}); onBytes(got);
+  }
+  return JSON.parse(text + dec.decode());
+}
+
+// ---------- State ----------
+let types = {}, plans = {}, vehicles = [], you = DEFAULT_SPOT, youIsGps = false;
+const hidden = new Set();
+let minRangeMi = 0, map, cluster, youMarker;
+
+function label(t){
+  const vt = types[t] || {};
+  if (NAMES[t]) return NAMES[t];
+  const ff = vt.form_factor === "bicycle" ? "bike" : (vt.form_factor || "vehicle");
+  const kind = vt.propulsion_type === "human" ? "Pedal " + ff
+             : vt.propulsion_type === "electric_assist" ? "Pedal-assist e-" + ff
+             : "E-" + ff;
+  const range = vt.max_range_meters ? " · " + Math.round(vt.max_range_meters/M_PER_MI) + " mi max" : "";
+  return kind + range + " (type " + t + ")";
+}
+function priceText(id){
+  const p = plans[id]; if (!p) return "";
+  const per = (p.per_min_pricing && p.per_min_pricing[0]) ? p.per_min_pricing[0].rate : null;
+  const parts = [];
+  if (p.price) parts.push("$" + Number(p.price).toFixed(2) + " unlock");
+  if (per != null) parts.push("$" + Number(per).toFixed(2) + "/min");
+  return parts.join(" + ");
+}
+
+// ---------- Load (only on open / refresh) ----------
+async function load(){
+  $("loader").style.display = "flex"; $("err").textContent = "";
+  try {
+    progress(2, "Getting vehicle types and pricing…");
+    const [vt, pp] = await Promise.all([getJSON("vehicle_types"), getJSON("system_pricing_plans").catch(() => null)]);
+    types = Object.fromEntries((vt.data.vehicle_types || []).map(t => [String(t.vehicle_type_id), t]));
+    plans = pp ? Object.fromEntries((pp.data.plans || []).map(p => [String(p.plan_id), p])) : {};
+    progress(10, "Downloading vehicles…");
+    const fb = await streamJSON("free_bike_status", got =>
+      progress(10 + Math.min(58, got/EST_FEED_BYTES*60), "Downloading vehicles… " + (got/1e6).toFixed(1) + " MB received"));
+    progress(70, "Filtering to downtown…");
+    const all = fb.data.bikes || [];
+    vehicles = all.filter(v => inBox(v) && !v.is_reserved && !v.is_disabled)
+                  .map(v => ({id:v.bike_id, lat:v.lat, lon:v.lon, t:String(v.vehicle_type_id),
+                              rangeM:v.current_range_meters || 0, plan:String(v.pricing_plan_id),
+                              uri:(v.rental_uris && (isAndroid ? v.rental_uris.android : v.rental_uris.ios)) || ""}));
+    const ts = fb.last_updated ? new Date(fb.last_updated*1000) : new Date();
+    $("asof").textContent = "Data as of " + ts.toLocaleTimeString([], {hour:"numeric", minute:"2-digit"});
+    progress(78, "Finding your location…");
+    await locate();
+    progress(85, "Finding what's closest…");
+    buildFilters();
+    progress(92, "Drawing the map…");
+    drawMap();
+    render();
+    progress(100, vehicles.length.toLocaleString() + " vehicles downtown");
+    setTimeout(() => { $("loader").style.display = "none"; }, 250);
+  } catch (e){
+    $("err").textContent = "Couldn't load Veo data (" + e.message + "). Check your connection and tap Refresh.";
+    $("stage").textContent = "Stopped";
+    const b = document.createElement("button"); b.textContent = "Try again"; b.className = "primary"; b.onclick = load;
+    $("err").appendChild(document.createElement("br")); $("err").appendChild(b);
+  }
+}
+function locate(){
+  return new Promise(res => {
+    if (!navigator.geolocation){ youIsGps = false; return res(); }
+    navigator.geolocation.getCurrentPosition(
+      p => { const pt = [p.coords.latitude, p.coords.longitude];
+             if (inBox({lat:pt[0], lon:pt[1]})){ you = pt; youIsGps = true; } else youIsGps = "outside";
+             res(); },
+      () => { youIsGps = false; res(); },
+      {enableHighAccuracy:true, timeout:8000, maximumAge:60000});      // one reading, no tracking
+  });
+}
+
+// ---------- UI ----------
+function buildFilters(){
+  const present = [...new Set(vehicles.map(v => v.t))].sort();
+  const counts = {}; vehicles.forEach(v => counts[v.t] = (counts[v.t]||0) + 1);
+  $("filters").innerHTML = present.map(t =>
+    `<button class="chip" data-t="${esc(t)}" aria-pressed="${!hidden.has(t)}"><span class="dot" style="background:${COLORS[t]||"#444"}"></span>${esc(label(t))} · ${counts[t]}</button>`).join("") +
+    `<select id="minr" aria-label="Minimum battery range"><option value="0">Any battery</option><option value="3">3+ mi left</option><option value="5">5+ mi left</option><option value="10">10+ mi left</option></select>`;
+  $("minr").value = String(minRangeMi);
+  $("filters").querySelectorAll(".chip").forEach(b => b.onclick = () => {
+    const t = b.dataset.t; hidden.has(t) ? hidden.delete(t) : hidden.add(t);
+    b.setAttribute("aria-pressed", !hidden.has(t)); drawMarkers(); render();
+  });
+  $("minr").onchange = e => { minRangeMi = Number(e.target.value); drawMarkers(); render(); };
+}
+const visible = () => vehicles.filter(v => !hidden.has(v.t) && v.rangeM >= minRangeMi*M_PER_MI);
+
+function drawMap(){
+  if (!map){
+    map = L.map("map", {preferCanvas:true, zoomControl:true}).setView(you, 16);
+    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png",
+      {maxZoom:19, attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'}).addTo(map);
+    map.setMaxBounds([[BOX.s-0.01, BOX.w-0.015],[BOX.n+0.01, BOX.e+0.015]]);
+    map.on("click", e => {
+      if (!inBox({lat:e.latlng.lat, lon:e.latlng.lng})) return;
+      you = [e.latlng.lat, e.latlng.lng]; youIsGps = "pin"; placeYou(); render();
+    });
+    cluster = L.markerClusterGroup({disableClusteringAtZoom:17, chunkedLoading:true, showCoverageOnHover:false, maxClusterRadius:50});
+    map.addLayer(cluster);
+  } else map.setView(you, 16);
+  placeYou(); drawMarkers();
+}
+function placeYou(){
+  const icon = L.divIcon({className:"", html:'<div class="you"></div>', iconSize:[18,18], iconAnchor:[9,9]});
+  if (youMarker) youMarker.setLatLng(you); else youMarker = L.marker(you, {icon, zIndexOffset:1000, interactive:false}).addTo(map);
+}
+function drawMarkers(){
+  cluster.clearLayers();
+  cluster.addLayers(visible().map(v => {
+    const m = L.circleMarker([v.lat, v.lon], {radius:7, weight:2, color:"#fff", fillColor:COLORS[v.t]||"#444", fillOpacity:.95});
+    m.bindPopup(() => popupHTML(v)); return m;
+  }));
+}
+function popupHTML(v){
+  const w = walkMeters(you, [v.lat, v.lon]);
+  return `<strong>${esc(label(v.t))}</strong><br>${Math.round(w/WALK_M_PER_MIN + BUFFER_MIN)} min walk · ${esc(fmtMi(v.rangeM))} battery` +
+         (v.uri ? `<br><a href="${esc(v.uri)}" target="_blank" rel="noopener">Open in Veo</a>` : "");
+}
+function render(){
+  const ranked = visible().map(v => ({...v, walkM: walkMeters(you, [v.lat, v.lon])}))
+                          .sort((a, b) => a.walkM - b.walkM).slice(0, 6);
+  const note = youIsGps === true ? "Using your current location. Tap the map to pick a different starting point."
+             : youIsGps === "pin" ? "Using the spot you tapped. Refresh to use your location again."
+             : youIsGps === "outside" ? "You're outside the downtown area, so this starts at 2401 Blake St. Tap the map to pick a starting point."
+             : "Location unavailable, so this starts at 2401 Blake St. Tap the map to pick a starting point.";
+  $("locnote").textContent = note;
+  const n = ranked[0];
+  if (!n){
+    $("nearest").innerHTML = `<div class="big" style="font-size:22px">No vehicles match these filters</div><div class="meta">Try turning on more vehicle types or lowering the battery minimum.</div>`;
+    $("list").innerHTML = ""; return;
+  }
+  const mins = Math.round(n.walkM/WALK_M_PER_MIN + BUFFER_MIN), price = priceText(n.plan);
+  $("nearest").innerHTML =
+    `<div class="type"><span class="dot" style="background:${COLORS[n.t]||"#444"}"></span>Closest: ${esc(label(n.t))}</div>
+     <div class="big">${mins} min walk</div>
+     <div class="meta"><span>${esc(fmtMi(n.walkM))} by street grid</span><span>${esc(fmtMi(n.rangeM))} of battery</span>${price ? `<span>${esc(price)}</span>` : ""}</div>
+     ${crossesBarrier(you, [n.lat, n.lon]) ? `<div class="warn">May require crossing the river or I-25. Actual walk could be longer.</div>` : ""}
+     ${n.uri ? `<a class="go" href="${esc(n.uri)}" target="_blank" rel="noopener">Open in Veo</a>` : ""}`;
+  $("list").innerHTML = ranked.slice(1).map(v => {
+    const m = Math.round(v.walkM/WALK_M_PER_MIN + BUFFER_MIN);
+    return `<li><span class="dot" style="background:${COLORS[v.t]||"#444"}"></span>
+      <div class="grow">${m} min walk<br><small>${esc(label(v.t))} · ${esc(fmtMi(v.rangeM))} battery${crossesBarrier(you,[v.lat,v.lon]) ? " · crosses river/I-25" : ""}</small></div>
+      ${v.uri ? `<a href="${esc(v.uri)}" target="_blank" rel="noopener">Open</a>` : ""}</li>`;
+  }).join("");
+}
+
+$("refresh").onclick = () => { if (youIsGps === "pin") youIsGps = false; you = DEFAULT_SPOT; load(); };
+load();
+}
+</script>
+</body>
+</html>
