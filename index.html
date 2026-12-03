@@ -18,24 +18,30 @@ button,select{font:inherit;min-height:44px;border-radius:10px;border:1px solid v
 button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
 main{max-width:960px;margin:0 auto;padding:12px 16px 32px;display:grid;gap:12px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px}
-#nearest .type{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--mute)}
-#nearest .big{font-size:40px;font-weight:600;line-height:1.05;margin:6px 0}
-#nearest .meta{display:flex;flex-wrap:wrap;gap:6px 16px;color:var(--mute);font-size:15px;margin-bottom:12px}
-#nearest a.go{display:flex;align-items:center;justify-content:center;min-height:52px;border-radius:12px;background:var(--accent);color:#fff;font-weight:600;text-decoration:none;font-size:17px}
-.warn{background:light-dark(#fff4e0,#33270f);color:light-dark(#7a4a00,#f4c77a);border-radius:10px;padding:8px 12px;font-size:14px;margin-bottom:12px}
+.warn{color:light-dark(#7a4a00,#f4c77a);font-size:13px}
 .dot{width:12px;height:12px;border-radius:50%;display:inline-block;flex:none;border:2px solid #fff;box-shadow:0 0 0 1px rgba(0,0,0,.25)}
-#filters{display:flex;flex-wrap:nowrap;overflow-x:auto;gap:8px;align-items:center;padding-bottom:2px}
-.chip{display:inline-flex;align-items:center;gap:8px;font-size:14px;flex:none;white-space:nowrap}
-#minr{flex:none}
-.chip[aria-pressed=false]{opacity:.45}
+.rows{list-style:none;margin:0;padding:0}
+.rows li{display:flex;align-items:center;gap:12px;padding:10px 0;border-top:1px solid var(--line)}
+.rows li:first-child{border-top:0}
+.rk{width:26px;height:26px;border-radius:50%;color:#fff;font-size:13px;font-weight:700;display:flex;align-items:center;justify-content:center;flex:none;border:2px solid #fff;box-shadow:0 0 0 1px rgba(0,0,0,.3)}
+.rows .grow{flex:1}
+.rows .min{font-size:20px;font-weight:600;line-height:1.2}
+#top3 .rows li:first-child .min{font-size:30px}
+.rows small{color:var(--mute);font-size:14px;display:block}
+.rows a.go{display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border-radius:10px;background:var(--accent);color:#fff;font-weight:600;text-decoration:none;white-space:nowrap}
 #map{height:56vh;min-height:340px;border-radius:14px;border:1px solid var(--line);z-index:0}
 #locnote{font-size:14px;color:var(--mute);margin:0}
-#list{list-style:none;margin:0;padding:0}
-#list li{display:flex;align-items:center;gap:12px;padding:12px 0;border-top:1px solid var(--line)}
-#list li:first-child{border-top:0}
-#list .grow{flex:1}
-#list small{color:var(--mute)}
-#list a{color:var(--accent);font-weight:600;text-decoration:none;white-space:nowrap}
+.fbox{position:relative;font:15px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--ink)}
+.fbox>button{box-shadow:0 1px 4px rgba(0,0,0,.25);font-weight:600}
+#fpanel{position:absolute;bottom:52px;left:0;width:min(300px,78vw);max-height:46vh;overflow:auto;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:6px;box-shadow:0 4px 16px rgba(0,0,0,.25)}
+#fpanel label{display:flex;align-items:center;gap:10px;min-height:44px;padding:4px 8px;border-radius:8px;cursor:pointer}
+#fpanel label:hover{background:light-dark(#f1f3f2,#262c31)}
+#fpanel input{width:18px;height:18px;margin:0;accent-color:var(--accent)}
+#fpanel .nm{flex:1;line-height:1.25}
+#fpanel .nm small{display:block;color:var(--mute);font-size:12px}
+#fpanel .ct{font-variant-numeric:tabular-nums;font-weight:600}
+#fpanel .sub{border-top:1px solid var(--line);margin-top:6px;padding:8px 8px 4px;font-size:13px;color:var(--mute)}
+#fpanel select{width:100%;margin-top:4px}
 h2{font-size:16px;margin:0 0 4px}
 #loader{position:fixed;inset:0;background:var(--bg);display:flex;align-items:center;justify-content:center;z-index:1000;padding:24px}
 #loader .box{width:min(420px,100%)}
@@ -65,15 +71,15 @@ h2{font-size:16px;margin:0 0 4px}
 </header>
 
 <main>
-  <section class="card" id="nearest" aria-live="polite"></section>
-  <section class="card">
-    <div id="filters"></div>
+  <section class="card" id="top3" aria-live="polite">
+    <h2>Closest 3</h2>
+    <ol class="rows" id="toplist"></ol>
   </section>
   <p id="locnote"></p>
   <div id="map"></div>
   <section class="card">
-    <h2>Next closest</h2>
-    <ul id="list"></ul>
+    <h2>Next 7</h2>
+    <ol class="rows" id="list"></ol>
   </section>
   <p style="font-size:13px;color:var(--mute);margin:0">Data: Veo public GBFS feed. Walk times are street-grid estimates, not turn-by-turn routes.</p>
 </main>
@@ -164,16 +170,6 @@ let types = {}, plans = {}, vehicles = [], you = DEFAULT_SPOT, youIsGps = false;
 const hidden = new Set();
 let minRangeMi = 0, map, cluster, youMarker;
 
-function label(t){
-  const vt = types[t] || {};
-  if (NAMES[t]) return NAMES[t];
-  const ff = vt.form_factor === "bicycle" ? "bike" : (vt.form_factor || "vehicle");
-  const kind = vt.propulsion_type === "human" ? "Pedal " + ff
-             : vt.propulsion_type === "electric_assist" ? "Pedal-assist e-" + ff
-             : "E-" + ff;
-  const range = vt.max_range_meters ? " · " + Math.round(vt.max_range_meters/M_PER_MI) + " mi max" : "";
-  return kind + range + " (type " + t + ")";
-}
 function priceText(id){
   const p = plans[id]; if (!p) return "";
   const per = (p.per_min_pricing && p.per_min_pricing[0]) ? p.per_min_pricing[0].rate : null;
@@ -204,11 +200,8 @@ async function load(){
     $("asof").textContent = "Data as of " + ts.toLocaleTimeString([], {hour:"numeric", minute:"2-digit"});
     progress(78, "Finding your location…");
     await locate();
-    progress(85, "Finding what's closest…");
-    buildFilters();
-    progress(92, "Drawing the map…");
+    progress(88, "Drawing the map and finding what's closest…");
     drawMap();
-    render();
     progress(100, vehicles.length.toLocaleString() + " vehicles downtown");
     setTimeout(() => { $("loader").style.display = "none"; }, 250);
   } catch (e){
@@ -231,20 +224,55 @@ function locate(){
 }
 
 // ---------- UI ----------
-function buildFilters(){
-  const present = [...new Set(vehicles.map(v => v.t))].sort();
-  const counts = {}; vehicles.forEach(v => counts[v.t] = (counts[v.t]||0) + 1);
-  $("filters").innerHTML = present.map(t =>
-    `<button class="chip" data-t="${esc(t)}" aria-pressed="${!hidden.has(t)}"><span class="dot" style="background:${COLORS[t]||"#444"}"></span>${esc(label(t))} · ${counts[t]}</button>`).join("") +
-    `<select id="minr" aria-label="Minimum battery range"><option value="0">Any battery</option><option value="3">3+ mi left</option><option value="5">5+ mi left</option><option value="10">10+ mi left</option></select>`;
-  $("minr").value = String(minRangeMi);
-  $("filters").querySelectorAll(".chip").forEach(b => b.onclick = () => {
-    const t = b.dataset.t; hidden.has(t) ? hidden.delete(t) : hidden.add(t);
-    b.setAttribute("aria-pressed", !hidden.has(t)); drawMarkers(); render();
-  });
-  $("minr").onchange = e => { minRangeMi = Number(e.target.value); drawMarkers(); render(); };
-}
+let rankLayer, filterCtl;
+const kindOf = t => { const vt = types[t] || {};
+  const ff = vt.form_factor === "bicycle" ? "bike" : (vt.form_factor || "vehicle");
+  return vt.propulsion_type === "human" ? "Pedal " + ff : vt.propulsion_type === "electric_assist" ? "Pedal-assist e-" + ff : "E-" + ff; };
+const nameOf = t => NAMES[t] || ("Type " + t + ((types[t]||{}).max_range_meters ? " · " + Math.round(types[t].max_range_meters/M_PER_MI) + " mi max" : ""));
+const minsOf = m => Math.round(m/WALK_M_PER_MIN + BUFFER_MIN);
 const visible = () => vehicles.filter(v => !hidden.has(v.t) && v.rangeM >= minRangeMi*M_PER_MI);
+const presentTypes = () => [...new Set(vehicles.map(v => v.t))].sort();
+function ranked(n){
+  return visible().map(v => ({...v, walkM: walkMeters(you, [v.lat, v.lon])}))
+                  .sort((a, b) => a.walkM - b.walkM).slice(0, n);
+}
+
+// Filter: multiselect dropdown floating in the map's bottom-left corner
+function buildFilter(){
+  if (filterCtl) filterCtl.remove();
+  filterCtl = L.control({position:"bottomleft"});
+  filterCtl.onAdd = () => {
+    const box = L.DomUtil.create("div", "fbox");
+    box.innerHTML = `<button id="fbtn" aria-expanded="false" aria-controls="fpanel"></button><div id="fpanel" hidden></div>`;
+    L.DomEvent.disableClickPropagation(box); L.DomEvent.disableScrollPropagation(box);
+    return box;
+  };
+  filterCtl.addTo(map);
+  const panel = $("fpanel"), btn = $("fbtn");
+  panel.innerHTML = presentTypes().map(t => `<label><input type="checkbox" data-t="${esc(t)}" ${hidden.has(t) ? "" : "checked"}>
+      <span class="dot" style="background:${COLORS[t]||"#444"}"></span>
+      <span class="nm">${esc(kindOf(t))}<small>${esc(nameOf(t))}</small></span>
+      <span class="ct" data-ct="${esc(t)}">0</span></label>`).join("") +
+    `<div class="sub">Counts are for the area shown on the map.<br><label style="min-height:0;padding:0;display:block">Battery left
+      <select id="minr"><option value="0">Any</option><option value="3">3+ mi</option><option value="5">5+ mi</option><option value="10">10+ mi</option></select></label></div>`;
+  $("minr").value = String(minRangeMi);
+  btn.onclick = () => { const open = panel.hidden; panel.hidden = !open; btn.setAttribute("aria-expanded", open); };
+  panel.querySelectorAll("input[type=checkbox]").forEach(cb => cb.onchange = () => {
+    cb.checked ? hidden.delete(cb.dataset.t) : hidden.add(cb.dataset.t); refreshView();
+  });
+  $("minr").onchange = e => { minRangeMi = Number(e.target.value); refreshView(); };
+  updateFilterLabel();
+}
+function updateFilterLabel(){
+  const all = presentTypes(), on = all.filter(t => !hidden.has(t)).length;
+  $("fbtn").textContent = "Vehicles: " + (on === all.length ? "All" : on + " of " + all.length) + " ▾";
+}
+function updateCounts(){            // runs only after you pan/zoom or change a filter
+  if (!map || !$("fpanel")) return;
+  const b = map.getBounds(), c = {};
+  vehicles.forEach(v => { if (v.rangeM >= minRangeMi*M_PER_MI && b.contains([v.lat, v.lon])) c[v.t] = (c[v.t]||0) + 1; });
+  document.querySelectorAll("[data-ct]").forEach(el => el.textContent = (c[el.dataset.ct] || 0).toLocaleString());
+}
 
 function drawMap(){
   if (!map){
@@ -253,56 +281,65 @@ function drawMap(){
       {maxZoom:19, attribution:'&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'}).addTo(map);
     map.setMaxBounds([[BOX.s-0.01, BOX.w-0.015],[BOX.n+0.01, BOX.e+0.015]]);
     map.on("click", e => {
+      if ($("fpanel")) { $("fpanel").hidden = true; $("fbtn").setAttribute("aria-expanded", "false"); }
       if (!inBox({lat:e.latlng.lat, lon:e.latlng.lng})) return;
-      you = [e.latlng.lat, e.latlng.lng]; youIsGps = "pin"; placeYou(); render();
+      you = [e.latlng.lat, e.latlng.lng]; youIsGps = "pin"; placeYou(); refreshView();
     });
+    map.on("moveend", updateCounts);
     cluster = L.markerClusterGroup({disableClusteringAtZoom:17, chunkedLoading:true, showCoverageOnHover:false, maxClusterRadius:50});
     map.addLayer(cluster);
-  } else map.setView(you, 16);
-  placeYou(); drawMarkers();
+    rankLayer = L.layerGroup().addTo(map);
+  }
+  buildFilter();
+  placeYou();
+  refreshView();
+  // Initial view: just big enough to show you plus the 10 closest vehicles
+  const top = ranked(10);
+  if (top.length) map.fitBounds(L.latLngBounds([you, ...top.map(v => [v.lat, v.lon])]), {padding:[36, 36], maxZoom:18});
+  else map.setView(you, 16);
 }
 function placeYou(){
   const icon = L.divIcon({className:"", html:'<div class="you"></div>', iconSize:[18,18], iconAnchor:[9,9]});
   if (youMarker) youMarker.setLatLng(you); else youMarker = L.marker(you, {icon, zIndexOffset:1000, interactive:false}).addTo(map);
 }
-function drawMarkers(){
-  cluster.clearLayers();
-  cluster.addLayers(visible().map(v => {
+function popupHTML(v){
+  return `<strong>${esc(kindOf(v.t))}</strong> · ${esc(nameOf(v.t))}<br>${minsOf(walkMeters(you, [v.lat, v.lon]))} min walk · ${esc(fmtMi(v.rangeM))} battery` +
+         (v.uri ? `<br><a href="${esc(v.uri)}" target="_blank" rel="noopener">Open in Veo</a>` : "");
+}
+function refreshView(){
+  const top = ranked(10), topIds = new Set(top.map(v => v.id));
+  // Numbered markers for the 10 closest; everything else clusters underneath
+  cluster.clearLayers(); rankLayer.clearLayers();
+  cluster.addLayers(visible().filter(v => !topIds.has(v.id)).map(v => {
     const m = L.circleMarker([v.lat, v.lon], {radius:7, weight:2, color:"#fff", fillColor:COLORS[v.t]||"#444", fillOpacity:.95});
     m.bindPopup(() => popupHTML(v)); return m;
   }));
+  top.forEach((v, i) => {
+    const icon = L.divIcon({className:"", html:`<div class="rk" style="background:${COLORS[v.t]||"#444"}">${i+1}</div>`, iconSize:[26,26], iconAnchor:[13,13]});
+    L.marker([v.lat, v.lon], {icon, zIndexOffset:900 - i}).bindPopup(() => popupHTML(v)).addTo(rankLayer);
+  });
+  updateFilterLabel(); updateCounts(); render(top);
 }
-function popupHTML(v){
-  const w = walkMeters(you, [v.lat, v.lon]);
-  return `<strong>${esc(label(v.t))}</strong><br>${Math.round(w/WALK_M_PER_MIN + BUFFER_MIN)} min walk · ${esc(fmtMi(v.rangeM))} battery` +
-         (v.uri ? `<br><a href="${esc(v.uri)}" target="_blank" rel="noopener">Open in Veo</a>` : "");
+function row(v, i){
+  const price = priceText(v.plan);
+  return `<li><span class="rk" style="background:${COLORS[v.t]||"#444"}">${i+1}</span>
+    <div class="grow"><div class="min">${minsOf(v.walkM)} min walk</div>
+      <small>${esc(kindOf(v.t))} · ${esc(nameOf(v.t))}</small>
+      <small>${esc(fmtMi(v.walkM))} by grid · ${esc(fmtMi(v.rangeM))} battery${price ? " · " + esc(price) : ""}</small>
+      ${crossesBarrier(you, [v.lat, v.lon]) ? `<small class="warn">May require crossing the river or I-25</small>` : ""}</div>
+    ${v.uri ? `<a class="go" href="${esc(v.uri)}" target="_blank" rel="noopener">${i === 0 ? "Open in Veo" : "Open"}</a>` : ""}</li>`;
 }
-function render(){
-  const ranked = visible().map(v => ({...v, walkM: walkMeters(you, [v.lat, v.lon])}))
-                          .sort((a, b) => a.walkM - b.walkM).slice(0, 6);
-  const note = youIsGps === true ? "Using your current location. Tap the map to pick a different starting point."
-             : youIsGps === "pin" ? "Using the spot you tapped. Refresh to use your location again."
-             : youIsGps === "outside" ? "You're outside the downtown area, so this starts at 2401 Blake St. Tap the map to pick a starting point."
-             : "Location unavailable, so this starts at 2401 Blake St. Tap the map to pick a starting point.";
-  $("locnote").textContent = note;
-  const n = ranked[0];
-  if (!n){
-    $("nearest").innerHTML = `<div class="big" style="font-size:22px">No vehicles match these filters</div><div class="meta">Try turning on more vehicle types or lowering the battery minimum.</div>`;
+function render(top){
+  $("locnote").textContent = youIsGps === true ? "Using your current location. Tap the map to pick a different starting point."
+    : youIsGps === "pin" ? "Using the spot you tapped. Refresh to use your location again."
+    : youIsGps === "outside" ? "You're outside the downtown area, so this starts at 2401 Blake St. Tap the map to pick a starting point."
+    : "Location unavailable, so this starts at 2401 Blake St. Tap the map to pick a starting point.";
+  if (!top.length){
+    $("toplist").innerHTML = `<li><div class="grow"><div class="min">No vehicles match these filters</div><small>Open the Vehicles menu on the map to turn more types on.</small></div></li>`;
     $("list").innerHTML = ""; return;
   }
-  const mins = Math.round(n.walkM/WALK_M_PER_MIN + BUFFER_MIN), price = priceText(n.plan);
-  $("nearest").innerHTML =
-    `<div class="type"><span class="dot" style="background:${COLORS[n.t]||"#444"}"></span>Closest: ${esc(label(n.t))}</div>
-     <div class="big">${mins} min walk</div>
-     <div class="meta"><span>${esc(fmtMi(n.walkM))} by street grid</span><span>${esc(fmtMi(n.rangeM))} of battery</span>${price ? `<span>${esc(price)}</span>` : ""}</div>
-     ${crossesBarrier(you, [n.lat, n.lon]) ? `<div class="warn">May require crossing the river or I-25. Actual walk could be longer.</div>` : ""}
-     ${n.uri ? `<a class="go" href="${esc(n.uri)}" target="_blank" rel="noopener">Open in Veo</a>` : ""}`;
-  $("list").innerHTML = ranked.slice(1).map(v => {
-    const m = Math.round(v.walkM/WALK_M_PER_MIN + BUFFER_MIN);
-    return `<li><span class="dot" style="background:${COLORS[v.t]||"#444"}"></span>
-      <div class="grow">${m} min walk<br><small>${esc(label(v.t))} · ${esc(fmtMi(v.rangeM))} battery${crossesBarrier(you,[v.lat,v.lon]) ? " · crosses river/I-25" : ""}</small></div>
-      ${v.uri ? `<a href="${esc(v.uri)}" target="_blank" rel="noopener">Open</a>` : ""}</li>`;
-  }).join("");
+  $("toplist").innerHTML = top.slice(0, 3).map(row).join("");
+  $("list").innerHTML = top.slice(3, 10).map((v, i) => row(v, i + 3)).join("") || `<li><small>No other vehicles match.</small></li>`;
 }
 
 $("refresh").onclick = () => { if (youIsGps === "pin") youIsGps = false; you = DEFAULT_SPOT; load(); };
