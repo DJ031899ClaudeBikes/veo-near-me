@@ -12,7 +12,13 @@
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
 header{display:flex;align-items:center;gap:12px;padding:12px 16px;border-bottom:1px solid var(--line);background:var(--card)}
-header h1{font-size:18px;margin:0;flex:1}
+header h1{font-size:18px;margin:0}
+.ht{flex:1;display:flex;flex-direction:column;gap:2px}
+#typebar{display:flex;flex-wrap:wrap;gap:10px;margin-left:-10px}
+#typebar button{min-height:40px;min-width:40px;padding:0 10px;border:0;background:none;display:inline-flex;align-items:center;justify-content:center;border-radius:10px}
+#typebar button:focus-visible{outline:2px solid var(--accent)}
+#typebar .vi{width:20px;height:20px}
+#typebar button[aria-pressed=false] .vi{background:var(--mute)!important;opacity:.35}
 .hr{display:flex;flex-direction:column;align-items:center;gap:2px;flex:none}
 #asof{font-size:12px;color:var(--mute);white-space:nowrap}
 button,select{font:inherit;min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:0 14px;cursor:pointer}
@@ -22,6 +28,7 @@ main{max-width:960px;margin:0 auto;padding:12px 16px 32px;display:grid;gap:12px}
 .warn{color:light-dark(#7a4a00,#f4c77a);font-size:13px}
 .dot{width:12px;height:12px;border-radius:50%;display:inline-block;flex:none;border:2px solid #fff;box-shadow:0 0 0 1px rgba(0,0,0,.25)}
 .rows{list-style:none;margin:0;padding:0}
+.listcard{padding-top:0;padding-bottom:0}
 .rows li{display:flex;align-items:center;gap:12px;padding:10px 0;border-top:1px solid var(--line)}
 .rows li:first-child{border-top:0}
 .rk{width:26px;height:26px;border-radius:50%;color:#fff;font-size:13px;font-weight:700;display:flex;align-items:center;justify-content:center;flex:none;border:2px solid #fff;box-shadow:0 0 0 1px rgba(0,0,0,.3)}
@@ -74,7 +81,7 @@ h2{font-size:16px;margin:0 0 4px}
 </div>
 
 <header>
-  <h1>Scootes Near Me</h1>
+  <div class="ht"><h1>Scootes Near Me</h1><div id="typebar" role="group" aria-label="Vehicle types"></div></div>
   <div class="hr"><button id="refresh" aria-label="Refresh data">Refresh</button><span id="asof"></span></div>
 </header>
 
@@ -82,7 +89,7 @@ h2{font-size:16px;margin:0 0 4px}
   <p id="testnote" hidden style="margin:0;padding:8px 12px;border-radius:10px;font-size:14px;background:light-dark(#fff4e0,#33270f);color:light-dark(#7a4a00,#f4c77a)"></p>
   <div id="mapwrap"><div id="map"></div></div>
   <p id="locnote"></p>
-  <section class="card" aria-label="Closest vehicles">
+  <section class="card listcard" aria-label="Closest vehicles">
     <ol class="rows" id="list"></ol>
   </section>
   <p style="font-size:13px;color:var(--mute);margin:0">Data: Veo public GBFS feed. Walk times are street-grid estimates, not turn-by-turn routes.</p>
@@ -290,6 +297,18 @@ function buildFilter(){
   $("minr").onchange = e => { minRangeMi = Number(e.target.value); refreshView(); };
   updateFilterLabel();
 }
+// Header toggles: one icon per vehicle type; tap to hide/show that type everywhere
+function buildTypebar(){
+  $("typebar").innerHTML = presentTypes().map(t =>
+    `<button type="button" data-t="${esc(t)}" aria-pressed="${!hidden.has(t)}" aria-label="${esc(nameOf(t))}">${iconOf(t)}</button>`).join("");
+  $("typebar").querySelectorAll("button").forEach(b => b.onclick = () => {
+    const t = b.dataset.t; hidden.has(t) ? hidden.delete(t) : hidden.add(t); refreshView();
+  });
+}
+function syncToggles(){   // keep header icons and the map's filter menu in step
+  document.querySelectorAll("#typebar button").forEach(b => b.setAttribute("aria-pressed", !hidden.has(b.dataset.t)));
+  document.querySelectorAll('#fpanel input[type=checkbox]').forEach(cb => cb.checked = !hidden.has(cb.dataset.t));
+}
 function updateFilterLabel(){
   const all = presentTypes(), on = all.filter(t => !hidden.has(t)).length;
   $("fbtn").textContent = "Vehicles: " + (on === all.length ? "All" : on + " of " + all.length) + " ▾";
@@ -318,6 +337,7 @@ function drawMap(){
     rankLayer = L.layerGroup().addTo(map);
   }
   buildFilter();
+  buildTypebar();
   placeYou();
   refreshView();
   // Initial view: just big enough to show you plus the 10 closest vehicles
@@ -345,7 +365,7 @@ function refreshView(){
     const icon = L.divIcon({className:"", html:`<div class="rk" style="background:${COLORS[v.t]||"#444"}">${i+1}</div>`, iconSize:[26,26], iconAnchor:[13,13]});
     L.marker([v.lat, v.lon], {icon, zIndexOffset:900 - i}).bindPopup(() => popupHTML(v)).addTo(rankLayer);
   });
-  updateFilterLabel(); updateCounts(); render(top);
+  updateFilterLabel(); syncToggles(); updateCounts(); render(top);
 }
 const battPct = v => { const max = (types[v.t]||{}).max_range_meters; return max ? Math.max(0, Math.min(100, Math.round(v.rangeM/max*100))) : null; };
 function battIcon(v){
@@ -355,8 +375,8 @@ function battIcon(v){
 }
 function row(v, i){
   return `<li><span class="side"><span class="rk" style="background:${COLORS[v.t]||"#444"}">${i+1}</span>${battIcon(v)}</span>
-    <div class="grow"><div class="l1">${esc(nameOf(v.t))}: ${minsOf(v.walkM)} min walk</div>
-      <div class="l2">${iconOf(v.t)}<span>${v.num ? "#" + esc(v.num) : ""}</span><span>${esc(fmtMi(v.rangeM))}</span></div>
+    <div class="grow"><div class="l1">${minsOf(v.walkM)} min walk (${esc(nameOf(v.t))})</div>
+      <div class="l2">${iconOf(v.t)}<span>${esc(fmtMi(v.rangeM))}</span><span>${v.num ? "#" + esc(v.num) : ""}</span></div>
       ${crossesBarrier(you, [v.lat, v.lon]) ? `<small class="warn">May require crossing the river or I-25</small>` : ""}</div>
     ${v.uri ? `<a class="go" href="${esc(v.uri)}" target="_blank" rel="noopener">Open</a>` : ""}</li>`;
 }
