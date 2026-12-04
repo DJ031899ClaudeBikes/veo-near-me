@@ -15,10 +15,12 @@ header{display:flex;align-items:center;gap:12px;padding:12px 16px;border-bottom:
 header h1{font-size:18px;margin:0}
 .ht{flex:1;display:flex;flex-direction:column;gap:2px}
 #typebar{display:flex;flex-wrap:wrap;gap:10px;margin-left:-10px}
-#typebar button{min-height:40px;min-width:40px;padding:0 10px;border:0;background:none;display:inline-flex;align-items:center;justify-content:center;border-radius:10px}
+#typebar button{height:40px;min-height:40px;min-width:40px;padding:0 10px;border:0;background:none;display:inline-flex;flex-direction:column;align-items:center;justify-content:center;gap:1px;border-radius:10px}
+#typebar .tc{font-size:11px;line-height:12px;font-weight:600;color:var(--mute);font-variant-numeric:tabular-nums}
 #typebar button:focus-visible{outline:2px solid var(--accent)}
 #typebar .vi{width:20px;height:20px}
 #typebar button[aria-pressed=false] .vi{background:var(--mute)!important;opacity:.35}
+#typebar button[aria-pressed=false] .tc{opacity:.5}
 .hr{display:flex;flex-direction:column;align-items:center;gap:2px;flex:none}
 #asof{font-size:12px;color:var(--mute);white-space:nowrap}
 button,select{font:inherit;min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:0 14px;cursor:pointer}
@@ -300,7 +302,7 @@ function buildFilter(){
 // Header toggles: one icon per vehicle type; tap to hide/show that type everywhere
 function buildTypebar(){
   $("typebar").innerHTML = presentTypes().map(t =>
-    `<button type="button" data-t="${esc(t)}" aria-pressed="${!hidden.has(t)}" aria-label="${esc(nameOf(t))}">${iconOf(t)}</button>`).join("");
+    `<button type="button" data-t="${esc(t)}" aria-pressed="${!hidden.has(t)}" aria-label="${esc(nameOf(t))}">${iconOf(t)}<span class="tc" data-tc="${esc(t)}" aria-hidden="true">0</span></button>`).join("");
   $("typebar").querySelectorAll("button").forEach(b => b.onclick = () => {
     const t = b.dataset.t; hidden.has(t) ? hidden.delete(t) : hidden.add(t); refreshView();
   });
@@ -318,6 +320,8 @@ function updateCounts(){            // runs only after you pan/zoom or change a 
   const b = map.getBounds(), c = {};
   vehicles.forEach(v => { if (v.rangeM >= minRangeMi*M_PER_MI && b.contains([v.lat, v.lon])) c[v.t] = (c[v.t]||0) + 1; });
   document.querySelectorAll("[data-ct]").forEach(el => el.textContent = (c[el.dataset.ct] || 0).toLocaleString());
+  document.querySelectorAll("[data-tc]").forEach(el => { const n = (c[el.dataset.tc] || 0).toLocaleString(); el.textContent = n;
+    el.parentElement.setAttribute("aria-label", nameOf(el.dataset.tc) + ", " + n + " on map"); });
 }
 
 function drawMap(){
