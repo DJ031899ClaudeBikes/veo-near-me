@@ -26,10 +26,11 @@ main{max-width:960px;margin:0 auto;padding:12px 16px 32px;display:grid;gap:12px}
 .rows li:first-child{border-top:0}
 .rk{width:26px;height:26px;border-radius:50%;color:#fff;font-size:13px;font-weight:700;display:flex;align-items:center;justify-content:center;flex:none;border:2px solid #fff;box-shadow:0 0 0 1px rgba(0,0,0,.3)}
 .rows .grow{flex:1}
-.rows .l1{font-weight:700;display:flex;align-items:center;gap:8px}
-.vi{width:26px;height:26px;flex:none}
+.rows .l1{font-weight:700}
+.vi{display:inline-block;width:24px;height:24px;flex:none}
+.rows .l2 .vi{width:20px;height:20px}
 #fpanel .vi{width:22px;height:22px}
-.rows .l2{color:var(--mute)}
+.rows .l2{color:var(--mute);font-size:13px;display:flex;align-items:center;gap:8px;white-space:nowrap;margin-top:2px}
 .rows .warn{display:block}
 .side{display:flex;flex-direction:column;align-items:center;gap:5px;flex:none;width:30px}
 .batt{position:relative;width:24px;height:11px;border:1.5px solid var(--mute);border-radius:3px;padding:1px}
@@ -108,12 +109,12 @@ const WALK_M_PER_MIN = 80;                                            // ~3 mph
 const BUFFER_MIN = 1.5;                                               // crossings, lights, buildings
 const EST_FEED_BYTES = 2.9e6;                                         // feed has no Content-Length
 const M_PER_MI = 1609.34;
-// Best-guess models per feed type (from Denver fleet mix; verify in person and edit here)
+// Models per feed type. Verified in Veo's app (Manhattan, KS test): 1 = Astro, 3 = Cosmo. 4 and 5 are best guesses.
 const MODELS = {
-  "1": {name:"Astro",  kind:"Standing scooter", icon:"stand"},
-  "3": {name:"Apollo", kind:"E-bike",           icon:"bike"},
-  "4": {name:"Cosmo",  kind:"Seated scooter",   icon:"seat"},
-  "5": {name:"Rover",  kind:"Trike",            icon:"trike"}
+  "1": {name:"Astro",  kind:"Standing scooter", icon:"scooter"},   // verified
+  "3": {name:"Cosmo",  kind:"Seated scooter",   icon:"moped"},     // verified
+  "4": {name:"Apollo", kind:"E-bike",           icon:"ebike"},     // guess
+  "5": {name:"Rover",  kind:"Trike",            icon:"trike"}      // guess
 };
 // Veo's links have no in-app route, so the app opens to its home screen. Best guess at a vehicle route
 // (if the app doesn't recognise it, it should still just open the app). Set to "" to use Veo's link as-is.
@@ -245,20 +246,16 @@ function locate(){
 
 // ---------- UI ----------
 let rankLayer, filterCtl;
-const ICONS = {   // simple line drawings, coloured per type
-  bike:  '<circle cx="5.5" cy="17" r="3.5"/><circle cx="18.5" cy="17" r="3.5"/><path d="M5.5 17 9 9.5h6l3.5 7.5M9 9.5 12 17h-6.5M8 7h3M15 9.5 14 6h2.5"/>',
-  stand: '<circle cx="5" cy="18" r="2.5"/><circle cx="19" cy="18" r="2.5"/><path d="M7.5 18H16l2.5-13M16.5 5h4"/>',
-  seat:  '<circle cx="5.5" cy="17.5" r="3"/><circle cx="18.5" cy="17.5" r="3"/><path d="M8.5 17.5h6.5l2.5-11h3M7 11.5h5M9.5 11.5v6"/>',
-  trike: '<circle cx="4.5" cy="18" r="2.5"/><circle cx="12.5" cy="18" r="2.5"/><circle cx="19.5" cy="18" r="2.5"/><path d="M4.5 18 8 11h5l6.5 7M8 11 7 7h3M13 11l-.5 7"/>',
-  other: '<circle cx="12" cy="12" r="6"/>'
-};
+// Icons: Material Symbols (Google, Apache 2.0), filled, loaded from the jsDelivr CDN and tinted with each type's colour
+const ICON_FILES = {scooter:"electric_scooter", moped:"electric_moped", ebike:"electric_bike", bike:"pedal_bike", trike:"electric_rickshaw", other:"radio_button_checked"};
+const ICON_URL = n => "https://cdn.jsdelivr.net/npm/@material-symbols/svg-400@0.50.0/rounded/" + (ICON_FILES[n] || ICON_FILES.other) + "-fill.svg";
 const modelOf = t => MODELS[t] || (() => { const vt = types[t] || {};
-  const ff = vt.form_factor === "bicycle" ? "bike" : vt.form_factor === "scooter" ? "stand" : "other";
+  const ff = vt.form_factor === "bicycle" ? (vt.propulsion_type === "human" ? "bike" : "ebike") : vt.form_factor === "scooter" ? "scooter" : "other";
   return {name:"Type " + t, kind: vt.form_factor === "bicycle" ? "Bike" : vt.form_factor === "scooter" ? "Scooter" : "Vehicle", icon: ff}; })();
 const kindOf = t => modelOf(t).kind;
 const nameOf = t => modelOf(t).name;
-const iconOf = t => { const m = modelOf(t);
-  return `<svg class="vi" viewBox="0 0 24 24" fill="none" stroke="${COLORS[t]||"#444"}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="${esc(m.name + " " + m.kind.toLowerCase())}"><title>${esc(m.name + " (" + m.kind.toLowerCase() + ")")}</title>${ICONS[m.icon] || ICONS.other}</svg>`; };
+const iconOf = t => { const m = modelOf(t), u = ICON_URL(m.icon);
+  return `<span class="vi" role="img" aria-label="${esc(m.name + " " + m.kind.toLowerCase())}" title="${esc(m.name + " (" + m.kind.toLowerCase() + ")")}" style="background:${COLORS[t]||"#444"};-webkit-mask:url('${u}') center/contain no-repeat;mask:url('${u}') center/contain no-repeat"></span>`; };
 const minsOf = m => Math.round(m/WALK_M_PER_MIN + BUFFER_MIN);
 const visible = () => vehicles.filter(v => !hidden.has(v.t) && v.rangeM >= minRangeMi*M_PER_MI);
 const presentTypes = () => [...new Set(vehicles.map(v => v.t))].sort();
@@ -358,8 +355,8 @@ function battIcon(v){
 }
 function row(v, i){
   return `<li><span class="side"><span class="rk" style="background:${COLORS[v.t]||"#444"}">${i+1}</span>${battIcon(v)}</span>
-    <div class="grow"><div class="l1">${iconOf(v.t)}<span>(${minsOf(v.walkM)} min walk)</span></div>
-      <div class="l2">${v.num ? "#" + esc(v.num) : esc(nameOf(v.t))} (${esc(fmtMi(v.rangeM))} battery)</div>
+    <div class="grow"><div class="l1">${esc(nameOf(v.t))}: ${minsOf(v.walkM)} min walk</div>
+      <div class="l2">${iconOf(v.t)}<span>${v.num ? "#" + esc(v.num) : ""}</span><span>${esc(fmtMi(v.rangeM))}</span></div>
       ${crossesBarrier(you, [v.lat, v.lon]) ? `<small class="warn">May require crossing the river or I-25</small>` : ""}</div>
     ${v.uri ? `<a class="go" href="${esc(v.uri)}" target="_blank" rel="noopener">Open</a>` : ""}</li>`;
 }
