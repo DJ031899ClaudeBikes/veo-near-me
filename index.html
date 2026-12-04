@@ -13,7 +13,8 @@
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
 header{display:flex;align-items:center;gap:12px;padding:12px 16px;border-bottom:1px solid var(--line);background:var(--card)}
 header h1{font-size:18px;margin:0;flex:1}
-#asof{font-size:13px;color:var(--mute)}
+.hr{display:flex;flex-direction:column;align-items:center;gap:2px;flex:none}
+#asof{font-size:12px;color:var(--mute);white-space:nowrap}
 button,select{font:inherit;min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:0 14px;cursor:pointer}
 button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
 main{max-width:960px;margin:0 auto;padding:12px 16px 32px;display:grid;gap:12px}
@@ -71,15 +72,13 @@ h2{font-size:16px;margin:0 0 4px}
 
 <header>
   <h1>Scootes Near Me</h1>
-  <span id="asof"></span>
-  <button id="refresh" aria-label="Refresh data">Refresh</button>
+  <div class="hr"><button id="refresh" aria-label="Refresh data">Refresh</button><span id="asof"></span></div>
 </header>
 
 <main>
   <div id="mapwrap"><div id="map"></div></div>
   <p id="locnote"></p>
-  <section class="card">
-    <h2>Vehicle List</h2>
+  <section class="card" aria-label="Closest vehicles">
     <ol class="rows" id="list"></ol>
   </section>
   <p style="font-size:13px;color:var(--mute);margin:0">Data: Veo public GBFS feed. Walk times are street-grid estimates, not turn-by-turn routes.</p>
@@ -188,7 +187,7 @@ async function load(){
                               rangeM:v.current_range_meters || 0,
                               uri:(v.rental_uris && (isAndroid ? v.rental_uris.android : v.rental_uris.ios)) || ""}));
     const ts = fb.last_updated ? new Date(fb.last_updated*1000) : new Date();
-    $("asof").textContent = "Data as of " + ts.toLocaleTimeString([], {hour:"numeric", minute:"2-digit"});
+    $("asof").textContent = ts.toLocaleTimeString([], {hour:"numeric", minute:"2-digit"});
     progress(78, "Finding your location…");
     await locate();
     progress(88, "Drawing the map and finding what's closest…");
