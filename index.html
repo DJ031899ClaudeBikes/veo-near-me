@@ -78,6 +78,7 @@ h2{font-size:16px;margin:0 0 4px}
 </header>
 
 <main>
+  <p id="testnote" hidden style="margin:0;padding:8px 12px;border-radius:10px;font-size:14px;background:light-dark(#fff4e0,#33270f);color:light-dark(#7a4a00,#f4c77a)"></p>
   <div id="mapwrap"><div id="map"></div></div>
   <p id="locnote"></p>
   <section class="card" aria-label="Closest vehicles">
@@ -91,9 +92,18 @@ h2{font-size:16px;margin:0 0 4px}
 <script>
 {
 // ---------- Config ----------
-const FEED = "https://cluster-prod.veoride.com/api/shares/name/den/gbfs/";
-const BOX = {s:39.715, n:39.775, w:-105.025, e:-104.960};           // Federal–Downing, 6th–38th
-const DEFAULT_SPOT = [39.7587, -104.9891];                            // 2401 Blake St (fallback when location is off)
+// Which Veo system to show. "denver" is the real setting; "manhattan" is a temporary test setup.
+const ACTIVE = "manhattan";
+const SITES = {
+  denver:    {feed:"den", box:{s:39.715, n:39.775, w:-105.025, e:-104.960},   // Federal–Downing, 6th–38th
+              spot:[39.7587, -104.9891], spotName:"2401 Blake St", area:"downtown Denver"},
+  manhattan: {feed:"ksu", box:{s:39.165, n:39.225, w:-96.645, e:-96.545},     // K-State campus + town (test)
+              spot:[39.1906, -96.5806], spotName:"Hale Library", area:"Manhattan, KS", test:true}
+};
+const SITE = SITES[ACTIVE];
+const FEED = "https://cluster-prod.veoride.com/api/shares/name/" + SITE.feed + "/gbfs/";
+const BOX = SITE.box;
+const DEFAULT_SPOT = SITE.spot;                                       // fallback when location is off
 const WALK_M_PER_MIN = 80;                                            // ~3 mph
 const BUFFER_MIN = 1.5;                                               // crossings, lights, buildings
 const EST_FEED_BYTES = 2.9e6;                                         // feed has no Content-Length
@@ -197,7 +207,7 @@ async function load(){
     progress(10, "Downloading vehicles…");
     const fb = await streamJSON("free_bike_status", got =>
       progress(10 + Math.min(58, got/EST_FEED_BYTES*60), "Downloading vehicles… " + (got/1e6).toFixed(1) + " MB received"));
-    progress(70, "Filtering to downtown…");
+    progress(70, "Filtering to " + SITE.area + "…");
     const all = fb.data.bikes || [];
     vehicles = all.filter(v => inBox(v) && !v.is_reserved && !v.is_disabled)
                   .map(v => ({id:v.bike_id, lat:v.lat, lon:v.lon, t:String(v.vehicle_type_id),
@@ -209,7 +219,7 @@ async function load(){
     await locate();
     progress(88, "Drawing the map and finding what's closest…");
     drawMap();
-    progress(100, vehicles.length.toLocaleString() + " vehicles downtown");
+    progress(100, vehicles.length.toLocaleString() + " vehicles in " + SITE.area);
     setTimeout(() => { $("loader").style.display = "none"; }, 250);
   } catch (e){
     $("err").textContent = "Couldn't load Veo data (" + e.message + "). Check your connection and tap Refresh.";
@@ -356,8 +366,8 @@ function row(v, i){
 function render(top){
   $("locnote").textContent = youIsGps === true ? "Using your current location. Tap the map to pick a different starting point."
     : youIsGps === "pin" ? "Using the spot you tapped. Refresh to use your location again."
-    : youIsGps === "outside" ? "You're outside the downtown area, so this starts at 2401 Blake St. Tap the map to pick a starting point."
-    : "Location unavailable, so this starts at 2401 Blake St. Tap the map to pick a starting point.";
+    : youIsGps === "outside" ? "You're outside " + SITE.area + ", so this starts at " + SITE.spotName + ". Tap the map to pick a starting point."
+    : "Location unavailable, so this starts at " + SITE.spotName + ". Tap the map to pick a starting point.";
   if (!top.length){
     $("list").innerHTML = `<li><div class="grow"><div class="l1">No vehicles match these filters</div><div class="l2">Open the Vehicles menu on the map to turn more types on.</div></div></li>`; return;
   }
@@ -365,6 +375,7 @@ function render(top){
 }
 
 $("refresh").onclick = () => { if (youIsGps === "pin") youIsGps = false; you = DEFAULT_SPOT; load(); };
+if (SITE.test){ $("testnote").hidden = false; $("testnote").textContent = "Test mode: showing Veo in " + SITE.area + " (fallback: " + SITE.spotName + ")."; }
 load();
 }
 </script>
