@@ -26,7 +26,9 @@ main{max-width:960px;margin:0 auto;padding:12px 16px 32px;display:grid;gap:12px}
 .rows li:first-child{border-top:0}
 .rk{width:26px;height:26px;border-radius:50%;color:#fff;font-size:13px;font-weight:700;display:flex;align-items:center;justify-content:center;flex:none;border:2px solid #fff;box-shadow:0 0 0 1px rgba(0,0,0,.3)}
 .rows .grow{flex:1}
-.rows .l1{font-weight:700}
+.rows .l1{font-weight:700;display:flex;align-items:center;gap:8px}
+.vi{width:26px;height:26px;flex:none}
+#fpanel .vi{width:22px;height:22px}
 .rows .l2{color:var(--mute)}
 .rows .warn{display:block}
 .side{display:flex;flex-direction:column;align-items:center;gap:5px;flex:none;width:30px}
@@ -96,8 +98,16 @@ const WALK_M_PER_MIN = 80;                                            // ~3 mph
 const BUFFER_MIN = 1.5;                                               // crossings, lights, buildings
 const EST_FEED_BYTES = 2.9e6;                                         // feed has no Content-Length
 const M_PER_MI = 1609.34;
-// Optional real names once each type is field-checked, e.g. {"4":"Astro scooter"}
-const NAMES = {};
+// Best-guess models per feed type (from Denver fleet mix; verify in person and edit here)
+const MODELS = {
+  "1": {name:"Astro",  kind:"Standing scooter", icon:"stand"},
+  "3": {name:"Apollo", kind:"E-bike",           icon:"bike"},
+  "4": {name:"Cosmo",  kind:"Seated scooter",   icon:"seat"},
+  "5": {name:"Rover",  kind:"Trike",            icon:"trike"}
+};
+// Veo's links have no in-app route, so the app opens to its home screen. Best guess at a vehicle route
+// (if the app doesn't recognise it, it should still just open the app). Set to "" to use Veo's link as-is.
+const DEEP_PATH = "unlock";
 const COLORS = {"0":"#6b7280","1":"#7c3aed","2":"#0ea5e9","3":"#0f8a6c","4":"#db2777","5":"#ea580c"};
 
 // Downtown's 45° street grid (approximate outline: Auraria, CBD, LoDo, Ballpark, Five Points, RiNo)
@@ -144,6 +154,13 @@ const crossesBarrier = (a, b) => BARRIER.some((p, i) => i>0 && segX(a, b, BARRIE
 const inBox = v => v.lat>=BOX.s && v.lat<=BOX.n && v.lon>=BOX.w && v.lon<=BOX.e;
 const fmtMi = m => (m/M_PER_MI).toFixed(m < M_PER_MI ? 2 : 1) + " mi";
 const isAndroid = /android/i.test(navigator.userAgent);
+function linkInfo(raw){
+  if (!raw) return {uri:"", num:""};
+  try { const u = new URL(raw); const num = u.searchParams.get("number") || "";
+        if (DEEP_PATH && u.hostname.endsWith("adj.st") && (u.pathname === "/" || u.pathname === "")) u.pathname = "/" + DEEP_PATH;
+        return {uri:u.toString(), num}; }
+  catch(e){ return {uri:raw, num:""}; }
+}
 
 // ---------- Loader ----------
 function progress(pct, text){
@@ -185,7 +202,7 @@ async function load(){
     vehicles = all.filter(v => inBox(v) && !v.is_reserved && !v.is_disabled)
                   .map(v => ({id:v.bike_id, lat:v.lat, lon:v.lon, t:String(v.vehicle_type_id),
                               rangeM:v.current_range_meters || 0,
-                              uri:(v.rental_uris && (isAndroid ? v.rental_uris.android : v.rental_uris.ios)) || ""}));
+                              ...linkInfo(v.rental_uris && (isAndroid ? v.rental_uris.android : v.rental_uris.ios))}));
     const ts = fb.last_updated ? new Date(fb.last_updated*1000) : new Date();
     $("asof").textContent = ts.toLocaleTimeString([], {hour:"numeric", minute:"2-digit"});
     progress(78, "Finding your location…");
@@ -218,10 +235,20 @@ function locate(){
 
 // ---------- UI ----------
 let rankLayer, filterCtl;
-const kindOf = t => { const vt = types[t] || {};
-  const ff = vt.form_factor === "bicycle" ? "bike" : (vt.form_factor || "vehicle");
-  return vt.propulsion_type === "human" ? "Pedal " + ff : vt.propulsion_type === "electric_assist" ? "Pedal-assist e-" + ff : "E-" + ff; };
-const nameOf = t => NAMES[t] || ("Type " + t);
+const ICONS = {   // simple line drawings, coloured per type
+  bike:  '<circle cx="5.5" cy="17" r="3.5"/><circle cx="18.5" cy="17" r="3.5"/><path d="M5.5 17 9 9.5h6l3.5 7.5M9 9.5 12 17h-6.5M8 7h3M15 9.5 14 6h2.5"/>',
+  stand: '<circle cx="5" cy="18" r="2.5"/><circle cx="19" cy="18" r="2.5"/><path d="M7.5 18H16l2.5-13M16.5 5h4"/>',
+  seat:  '<circle cx="5.5" cy="17.5" r="3"/><circle cx="18.5" cy="17.5" r="3"/><path d="M8.5 17.5h6.5l2.5-11h3M7 11.5h5M9.5 11.5v6"/>',
+  trike: '<circle cx="4.5" cy="18" r="2.5"/><circle cx="12.5" cy="18" r="2.5"/><circle cx="19.5" cy="18" r="2.5"/><path d="M4.5 18 8 11h5l6.5 7M8 11 7 7h3M13 11l-.5 7"/>',
+  other: '<circle cx="12" cy="12" r="6"/>'
+};
+const modelOf = t => MODELS[t] || (() => { const vt = types[t] || {};
+  const ff = vt.form_factor === "bicycle" ? "bike" : vt.form_factor === "scooter" ? "stand" : "other";
+  return {name:"Type " + t, kind: vt.form_factor === "bicycle" ? "Bike" : vt.form_factor === "scooter" ? "Scooter" : "Vehicle", icon: ff}; })();
+const kindOf = t => modelOf(t).kind;
+const nameOf = t => modelOf(t).name;
+const iconOf = t => { const m = modelOf(t);
+  return `<svg class="vi" viewBox="0 0 24 24" fill="none" stroke="${COLORS[t]||"#444"}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" role="img" aria-label="${esc(m.name + " " + m.kind.toLowerCase())}"><title>${esc(m.name + " (" + m.kind.toLowerCase() + ")")}</title>${ICONS[m.icon] || ICONS.other}</svg>`; };
 const minsOf = m => Math.round(m/WALK_M_PER_MIN + BUFFER_MIN);
 const visible = () => vehicles.filter(v => !hidden.has(v.t) && v.rangeM >= minRangeMi*M_PER_MI);
 const presentTypes = () => [...new Set(vehicles.map(v => v.t))].sort();
@@ -243,8 +270,8 @@ function buildFilter(){
   filterCtl.addTo(map);
   const panel = $("fpanel"), btn = $("fbtn");
   panel.innerHTML = presentTypes().map(t => `<label><input type="checkbox" data-t="${esc(t)}" ${hidden.has(t) ? "" : "checked"}>
-      <span class="dot" style="background:${COLORS[t]||"#444"}"></span>
-      <span class="nm">${esc(kindOf(t))}<small>${esc(nameOf(t))}</small></span>
+      ${iconOf(t)}
+      <span class="nm">${esc(nameOf(t))}<small>${esc(kindOf(t))} · type ${esc(t)}</small></span>
       <span class="ct" data-ct="${esc(t)}">0</span></label>`).join("") +
     `<div class="sub">Counts are for the area shown on the map.<br><label style="min-height:0;padding:0;display:block">Battery left
       <select id="minr"><option value="0">Any</option><option value="3">3+ mi</option><option value="5">5+ mi</option><option value="10">10+ mi</option></select></label></div>`;
@@ -296,7 +323,7 @@ function placeYou(){
   if (youMarker) youMarker.setLatLng(you); else youMarker = L.marker(you, {icon, zIndexOffset:1000, interactive:false}).addTo(map);
 }
 function popupHTML(v){
-  return `<strong>${esc(kindOf(v.t))}</strong> · ${esc(nameOf(v.t))}<br>${minsOf(walkMeters(you, [v.lat, v.lon]))} min walk · ${esc(fmtMi(v.rangeM))} battery` +
+  return `<strong>${esc(nameOf(v.t))}</strong> · ${esc(kindOf(v.t))}${v.num ? " · #" + esc(v.num) : ""}<br>${minsOf(walkMeters(you, [v.lat, v.lon]))} min walk · ${esc(fmtMi(v.rangeM))} battery` +
          (v.uri ? `<br><a href="${esc(v.uri)}" target="_blank" rel="noopener">Open in Veo</a>` : "");
 }
 function refreshView(){
@@ -321,8 +348,8 @@ function battIcon(v){
 }
 function row(v, i){
   return `<li><span class="side"><span class="rk" style="background:${COLORS[v.t]||"#444"}">${i+1}</span>${battIcon(v)}</span>
-    <div class="grow"><div class="l1">${esc(kindOf(v.t))} (${minsOf(v.walkM)} min walk)</div>
-      <div class="l2">${esc(nameOf(v.t))} (${esc(fmtMi(v.rangeM))} battery)</div>
+    <div class="grow"><div class="l1">${iconOf(v.t)}<span>(${minsOf(v.walkM)} min walk)</span></div>
+      <div class="l2">${v.num ? "#" + esc(v.num) : esc(nameOf(v.t))} (${esc(fmtMi(v.rangeM))} battery)</div>
       ${crossesBarrier(you, [v.lat, v.lon]) ? `<small class="warn">May require crossing the river or I-25</small>` : ""}</div>
     ${v.uri ? `<a class="go" href="${esc(v.uri)}" target="_blank" rel="noopener">Open</a>` : ""}</li>`;
 }
