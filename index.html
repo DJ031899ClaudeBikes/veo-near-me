@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Veo Near Me</title>
+<title>Scootes Near Me</title>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet.markercluster/1.5.3/MarkerCluster.min.css">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet.markercluster/1.5.3/MarkerCluster.Default.min.css">
@@ -25,11 +25,16 @@ main{max-width:960px;margin:0 auto;padding:12px 16px 32px;display:grid;gap:12px}
 .rows li:first-child{border-top:0}
 .rk{width:26px;height:26px;border-radius:50%;color:#fff;font-size:13px;font-weight:700;display:flex;align-items:center;justify-content:center;flex:none;border:2px solid #fff;box-shadow:0 0 0 1px rgba(0,0,0,.3)}
 .rows .grow{flex:1}
-.rows .min{font-size:20px;font-weight:600;line-height:1.2}
-#top3 .rows li:first-child .min{font-size:26px}
-.rows small{color:var(--mute);font-size:13px;display:block;line-height:1.35}
+.rows .l1{font-weight:700}
+.rows .l2{color:var(--mute)}
+.rows .warn{display:block}
+.side{display:flex;flex-direction:column;align-items:center;gap:5px;flex:none;width:30px}
+.batt{position:relative;width:24px;height:11px;border:1.5px solid var(--mute);border-radius:3px;padding:1px}
+.batt::after{content:"";position:absolute;right:-4px;top:2.5px;width:2px;height:4px;background:var(--mute);border-radius:0 1px 1px 0}
+.batt i{display:block;height:100%;border-radius:1px}
 .rows a.go{display:inline-flex;align-items:center;min-height:44px;padding:0 14px;border-radius:10px;background:var(--accent);color:#fff;font-weight:600;text-decoration:none;white-space:nowrap}
-#map{height:56vh;min-height:340px;border-radius:14px;border:1px solid var(--line);z-index:0}
+#mapwrap{padding:0 clamp(28px,9vw,64px)}
+#map{height:52vh;min-height:320px;border-radius:14px;border:1px solid var(--line);z-index:0}
 #locnote{font-size:14px;color:var(--mute);margin:0}
 .fbox{position:relative;font:15px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--ink)}
 .fbox>button{box-shadow:0 1px 4px rgba(0,0,0,.25);font-weight:600}
@@ -65,20 +70,16 @@ h2{font-size:16px;margin:0 0 4px}
 </div>
 
 <header>
-  <h1>Veo near me</h1>
+  <h1>Scootes Near Me</h1>
   <span id="asof"></span>
   <button id="refresh" aria-label="Refresh data">Refresh</button>
 </header>
 
 <main>
-  <section class="card" id="top3" aria-live="polite">
-    <h2>Closest 3</h2>
-    <ol class="rows" id="toplist"></ol>
-  </section>
+  <div id="mapwrap"><div id="map"></div></div>
   <p id="locnote"></p>
-  <div id="map"></div>
   <section class="card">
-    <h2>Next 7</h2>
+    <h2>Vehicle List</h2>
     <ol class="rows" id="list"></ol>
   </section>
   <p style="font-size:13px;color:var(--mute);margin:0">Data: Veo public GBFS feed. Walk times are street-grid estimates, not turn-by-turn routes.</p>
@@ -166,27 +167,17 @@ async function streamJSON(name, onBytes){
 }
 
 // ---------- State ----------
-let types = {}, plans = {}, vehicles = [], you = DEFAULT_SPOT, youIsGps = false;
+let types = {}, vehicles = [], you = DEFAULT_SPOT, youIsGps = false;
 const hidden = new Set();
 let minRangeMi = 0, map, cluster, youMarker;
-
-function priceText(id){
-  const p = plans[id]; if (!p) return "";
-  const per = (p.per_min_pricing && p.per_min_pricing[0]) ? p.per_min_pricing[0].rate : null;
-  const parts = [];
-  if (p.price) parts.push("$" + Number(p.price).toFixed(2));
-  if (per != null) parts.push("$" + Number(per).toFixed(2) + "/min");
-  return parts.join(" + ");
-}
 
 // ---------- Load (only on open / refresh) ----------
 async function load(){
   $("loader").style.display = "flex"; $("err").textContent = "";
   try {
-    progress(2, "Getting vehicle types and pricing…");
-    const [vt, pp] = await Promise.all([getJSON("vehicle_types"), getJSON("system_pricing_plans").catch(() => null)]);
+    progress(2, "Getting vehicle types…");
+    const vt = await getJSON("vehicle_types");
     types = Object.fromEntries((vt.data.vehicle_types || []).map(t => [String(t.vehicle_type_id), t]));
-    plans = pp ? Object.fromEntries((pp.data.plans || []).map(p => [String(p.plan_id), p])) : {};
     progress(10, "Downloading vehicles…");
     const fb = await streamJSON("free_bike_status", got =>
       progress(10 + Math.min(58, got/EST_FEED_BYTES*60), "Downloading vehicles… " + (got/1e6).toFixed(1) + " MB received"));
@@ -194,7 +185,7 @@ async function load(){
     const all = fb.data.bikes || [];
     vehicles = all.filter(v => inBox(v) && !v.is_reserved && !v.is_disabled)
                   .map(v => ({id:v.bike_id, lat:v.lat, lon:v.lon, t:String(v.vehicle_type_id),
-                              rangeM:v.current_range_meters || 0, plan:String(v.pricing_plan_id),
+                              rangeM:v.current_range_meters || 0,
                               uri:(v.rental_uris && (isAndroid ? v.rental_uris.android : v.rental_uris.ios)) || ""}));
     const ts = fb.last_updated ? new Date(fb.last_updated*1000) : new Date();
     $("asof").textContent = "Data as of " + ts.toLocaleTimeString([], {hour:"numeric", minute:"2-digit"});
@@ -228,7 +219,7 @@ let rankLayer, filterCtl;
 const kindOf = t => { const vt = types[t] || {};
   const ff = vt.form_factor === "bicycle" ? "bike" : (vt.form_factor || "vehicle");
   return vt.propulsion_type === "human" ? "Pedal " + ff : vt.propulsion_type === "electric_assist" ? "Pedal-assist e-" + ff : "E-" + ff; };
-const nameOf = t => NAMES[t] || ("Type " + t + ((types[t]||{}).max_range_meters ? " · " + Math.round(types[t].max_range_meters/M_PER_MI) + " mi max" : ""));
+const nameOf = t => NAMES[t] || ("Type " + t);
 const minsOf = m => Math.round(m/WALK_M_PER_MIN + BUFFER_MIN);
 const visible = () => vehicles.filter(v => !hidden.has(v.t) && v.rangeM >= minRangeMi*M_PER_MI);
 const presentTypes = () => [...new Set(vehicles.map(v => v.t))].sort();
@@ -320,12 +311,16 @@ function refreshView(){
   });
   updateFilterLabel(); updateCounts(); render(top);
 }
+const battPct = v => { const max = (types[v.t]||{}).max_range_meters; return max ? Math.max(0, Math.min(100, Math.round(v.rangeM/max*100))) : null; };
+function battIcon(v){
+  const p = battPct(v); if (p == null) return "";
+  const col = p >= 50 ? "#16a34a" : p >= 20 ? "#d97706" : "#dc2626";
+  return `<span class="batt" role="img" aria-label="Battery ${p}%" title="Battery ${p}%"><i style="width:${p}%;background:${col}"></i></span>`;
+}
 function row(v, i){
-  const price = priceText(v.plan);
-  return `<li><span class="rk" style="background:${COLORS[v.t]||"#444"}">${i+1}</span>
-    <div class="grow"><div class="min">${minsOf(v.walkM)} min walk</div>
-      <small>${esc(kindOf(v.t))} · ${esc(nameOf(v.t))}</small>
-      <small>${esc(fmtMi(v.rangeM))} battery${price ? " · " + esc(price) : ""}</small>
+  return `<li><span class="side"><span class="rk" style="background:${COLORS[v.t]||"#444"}">${i+1}</span>${battIcon(v)}</span>
+    <div class="grow"><div class="l1">${esc(kindOf(v.t))} (${minsOf(v.walkM)} min walk)</div>
+      <div class="l2">${esc(nameOf(v.t))} (${esc(fmtMi(v.rangeM))} battery)</div>
       ${crossesBarrier(you, [v.lat, v.lon]) ? `<small class="warn">May require crossing the river or I-25</small>` : ""}</div>
     ${v.uri ? `<a class="go" href="${esc(v.uri)}" target="_blank" rel="noopener">Open</a>` : ""}</li>`;
 }
@@ -335,11 +330,9 @@ function render(top){
     : youIsGps === "outside" ? "You're outside the downtown area, so this starts at 2401 Blake St. Tap the map to pick a starting point."
     : "Location unavailable, so this starts at 2401 Blake St. Tap the map to pick a starting point.";
   if (!top.length){
-    $("toplist").innerHTML = `<li><div class="grow"><div class="min">No vehicles match these filters</div><small>Open the Vehicles menu on the map to turn more types on.</small></div></li>`;
-    $("list").innerHTML = ""; return;
+    $("list").innerHTML = `<li><div class="grow"><div class="l1">No vehicles match these filters</div><div class="l2">Open the Vehicles menu on the map to turn more types on.</div></div></li>`; return;
   }
-  $("toplist").innerHTML = top.slice(0, 3).map(row).join("");
-  $("list").innerHTML = top.slice(3, 10).map((v, i) => row(v, i + 3)).join("") || `<li><small>No other vehicles match.</small></li>`;
+  $("list").innerHTML = top.map(row).join("");
 }
 
 $("refresh").onclick = () => { if (youIsGps === "pin") youIsGps = false; you = DEFAULT_SPOT; load(); };
