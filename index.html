@@ -413,7 +413,7 @@ function selectVehicle(id){
   setTimeout(() => {
     if (selId !== id) return;
     m.getElement()?.querySelector(".rk")?.classList.add("sel");
-    m.setZIndexOffset(2000); m.openPopup();
+    m.setZIndexOffset(2000);
   }, 350);
 }
 $("list").addEventListener("click", e => {
