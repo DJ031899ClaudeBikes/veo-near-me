@@ -33,6 +33,10 @@ main{max-width:960px;margin:0 auto;padding:12px 16px 32px;display:grid;gap:12px}
 .listcard{padding-top:0;padding-bottom:0}
 .rows li{display:flex;align-items:center;gap:12px;padding:10px 0;border-top:1px solid var(--line)}
 .rows li:first-child{border-top:0}
+.rows li[data-id]{cursor:pointer;margin:0 -16px;padding:10px 16px;transition:background .15s}
+.rows li[data-id]:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.rows li.sel{background:light-dark(#e6f4ef,#1d3029)}
+.rk.sel{transform:scale(1.3);box-shadow:0 0 0 3px #fff,0 0 0 6px var(--accent)}
 .rk{width:26px;height:26px;border-radius:50%;color:#fff;font-size:13px;font-weight:700;display:flex;align-items:center;justify-content:center;flex:none;border:2px solid #fff;box-shadow:0 0 0 1px rgba(0,0,0,.3)}
 .rows .grow{flex:1}
 .rows .l1{font-weight:700}
@@ -254,7 +258,7 @@ function locate(){
 }
 
 // ---------- UI ----------
-let rankLayer, filterCtl;
+let rankLayer, filterCtl, rankMarkers = {}, selId = null;
 // Icons: Material Symbols (Google, Apache 2.0), filled, loaded from the jsDelivr CDN and tinted with each type's colour
 const ICON_FILES = {scooter:"electric_scooter", moped:"electric_moped", ebike:"electric_bike", bike:"pedal_bike", trike:"electric_rickshaw", other:"radio_button_checked"};
 const ICON_URL = n => "https://cdn.jsdelivr.net/npm/@material-symbols/svg-400@0.50.0/rounded/" + (ICON_FILES[n] || ICON_FILES.other) + "-fill.svg";
@@ -360,14 +364,14 @@ function popupHTML(v){
 function refreshView(){
   const top = ranked(10), topIds = new Set(top.map(v => v.id));
   // Numbered markers for the 10 closest; everything else clusters underneath
-  cluster.clearLayers(); rankLayer.clearLayers();
+  cluster.clearLayers(); rankLayer.clearLayers(); rankMarkers = {}; selId = null;
   cluster.addLayers(visible().filter(v => !topIds.has(v.id)).map(v => {
     const m = L.circleMarker([v.lat, v.lon], {radius:7, weight:2, color:"#fff", fillColor:COLORS[v.t]||"#444", fillOpacity:.95});
     m.bindPopup(() => popupHTML(v)); return m;
   }));
   top.forEach((v, i) => {
     const icon = L.divIcon({className:"", html:`<div class="rk" style="background:${COLORS[v.t]||"#444"}">${i+1}</div>`, iconSize:[26,26], iconAnchor:[13,13]});
-    L.marker([v.lat, v.lon], {icon, zIndexOffset:900 - i}).bindPopup(() => popupHTML(v)).addTo(rankLayer);
+    rankMarkers[v.id] = L.marker([v.lat, v.lon], {icon, zIndexOffset:900 - i}).bindPopup(() => popupHTML(v), {autoPanPadding:[24, 24]}).addTo(rankLayer);
   });
   updateFilterLabel(); syncToggles(); updateCounts(); render(top);
 }
@@ -378,7 +382,7 @@ function battIcon(v){
   return `<span class="batt" role="img" aria-label="Battery ${p}%" title="Battery ${p}%"><i style="width:${p}%;background:${col}"></i></span>`;
 }
 function row(v, i){
-  return `<li><span class="side"><span class="rk" style="background:${COLORS[v.t]||"#444"}">${i+1}</span>${battIcon(v)}</span>
+  return `<li data-id="${esc(v.id)}" tabindex="0" aria-label="Show ${esc(nameOf(v.t))} ${i+1} on the map"><span class="side"><span class="rk" style="background:${COLORS[v.t]||"#444"}">${i+1}</span>${battIcon(v)}</span>
     <div class="grow"><div class="l1">${minsOf(v.walkM)} min walk (${esc(nameOf(v.t))})</div>
       <div class="l2">${iconOf(v.t)}<span>${esc(fmtMi(v.rangeM))}</span><span>${v.num ? "#" + esc(v.num) : ""}</span></div>
       ${crossesBarrier(you, [v.lat, v.lon]) ? `<small class="warn">May require crossing the river or I-25</small>` : ""}</div>
@@ -395,6 +399,30 @@ function render(top){
   $("list").innerHTML = top.map(row).join("");
 }
 
+// Tap a row to show that vehicle on the map, alongside your starting point
+function selectVehicle(id){
+  const m = rankMarkers[id]; if (!m) return;
+  if (selId && rankMarkers[selId]){ const old = rankMarkers[selId]; old.getElement()?.querySelector(".rk")?.classList.remove("sel"); old.setZIndexOffset(old.options.zIndexOffset); }
+  document.querySelectorAll("#list li.sel").forEach(li => li.classList.remove("sel"));
+  selId = id;
+  document.querySelector(`#list li[data-id="${CSS.escape(id)}"]`)?.classList.add("sel");
+  const r = $("mapwrap").getBoundingClientRect();
+  if (r.top < 0 || r.bottom > innerHeight) $("mapwrap").scrollIntoView({behavior:"smooth", block:"start"});
+  map.closePopup();
+  map.fitBounds(L.latLngBounds([you, m.getLatLng()]), {padding:[60, 60], maxZoom:18});
+  setTimeout(() => {
+    if (selId !== id) return;
+    m.getElement()?.querySelector(".rk")?.classList.add("sel");
+    m.setZIndexOffset(2000); m.openPopup();
+  }, 350);
+}
+$("list").addEventListener("click", e => {
+  if (e.target.closest("a")) return;              // the Open button still opens Veo
+  const li = e.target.closest("li[data-id]"); if (li) selectVehicle(li.dataset.id);
+});
+$("list").addEventListener("keydown", e => {
+  if ((e.key === "Enter" || e.key === " ") && e.target.matches("li[data-id]")){ e.preventDefault(); selectVehicle(e.target.dataset.id); }
+});
 $("refresh").onclick = () => { if (youIsGps === "pin") youIsGps = false; you = DEFAULT_SPOT; load(); };
 if (SITE.test){ $("testnote").hidden = false; $("testnote").textContent = "Test mode: showing Veo in " + SITE.area + " (fallback: " + SITE.spotName + ")."; }
 load();
